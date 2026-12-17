@@ -1,7 +1,8 @@
 import Foundation
 
-/// OpenAI chat via the Chat Completions streaming API.
+/// Chat Completions for OpenAI and the Google Cloud compatibility endpoint.
 struct OpenAIClient: ChatProvider {
+    var provider: AIProviderID = .openAI
     private let baseURL = URL(string: "https://api.openai.com/v1")!
 
     private func apiKey() throws -> String {
@@ -18,13 +19,30 @@ struct OpenAIClient: ChatProvider {
         return request
     }
 
+    func completionRequest(body: [String: Any]) async throws -> URLRequest {
+        if provider == .gemini {
+            let endpoint = try GoogleCloudConfig.Endpoint.current()
+            let token = try await GoogleCloudConnection.shared.accessToken()
+            return try endpoint.request(url: endpoint.geminiURL, token: token, body: Self.geminiPayload(body))
+        }
+        var request = makeRequest(path: "chat/completions", key: try apiKey())
+        request.httpMethod = "POST"
+        request.timeoutInterval = 600
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    static func geminiPayload(_ body: [String: Any]) -> [String: Any] {
+        var payload = body
+        if let model = payload["model"] as? String, !model.hasPrefix("google/") {
+            payload["model"] = "google/" + model
+        }
+        if (payload["tools"] as? [[String: Any]])?.isEmpty == true { payload.removeValue(forKey: "tools") }
+        return payload
+    }
+
     func stream(model: String, system: String?, turns: [ChatTurn]) -> AsyncThrowingStream<StreamChunk, Error> {
         HTTPSupport.makeStream { continuation in
-            let key = try apiKey()
-            var request = makeRequest(path: "chat/completions", key: key)
-            request.httpMethod = "POST"
-            request.timeoutInterval = 600
-
             var messages: [[String: String]] = []
             if let system, !system.isEmpty {
                 messages.append(["role": "system", "content": system])
@@ -37,10 +55,10 @@ struct OpenAIClient: ChatProvider {
                 "stream_options": ["include_usage": true],
                 "messages": messages
             ]
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let request = try await completionRequest(body: body)
 
             let (bytes, response) = try await HTTPSupport.session.bytes(for: request)
-            try await HTTPSupport.ensureOK(response, bytes: bytes, provider: .openAI)
+            try await HTTPSupport.ensureOK(response, bytes: bytes, provider: provider)
 
             for try await line in bytes.lines {
                 try Task.checkCancellation()
@@ -70,6 +88,15 @@ struct OpenAIClient: ChatProvider {
     }
 
     func listModels() async throws -> [String] {
+        if provider == .gemini {
+            let request = try await completionRequest(body: [
+                "model": Prefs.model(for: provider),
+                "messages": [["role": "user", "content": "Reply with OK."]],
+                "max_tokens": 32
+            ])
+            _ = try await AgentAdapters.post(request, provider: provider)
+            return provider.suggestedModels
+        }
         let key = try apiKey()
         let request = makeRequest(path: "models", key: key)
         let (data, response) = try await HTTPSupport.session.data(for: request)

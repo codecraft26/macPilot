@@ -148,6 +148,7 @@ final class OpenLoops {
         case .bedrock: return (.bedrock, "anthropic.claude-haiku-5-5")
         case .openAI: return (.openAI, "gpt-5-mini")
         case .ollama: return (.ollama, agent.model)
+        case .chatGPT, .gemini, .claudeGoogleCloud: return (agent.provider, agent.model)
         }
     }
 

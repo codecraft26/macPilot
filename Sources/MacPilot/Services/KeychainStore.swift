@@ -26,7 +26,7 @@ enum KeychainStore {
         ]
     }
 
-    static func save(_ value: String, account: String) throws {
+    static func save(_ value: String, account: String, label: String? = nil) throws {
         let data = Data(value.utf8)
         let query = baseQuery(account: account)
         let update: [String: Any] = [kSecValueData as String: data]
@@ -35,7 +35,7 @@ enum KeychainStore {
             var item = query
             item[kSecValueData as String] = data
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            item[kSecAttrLabel as String] = "MacPilot \(account) API key"
+            item[kSecAttrLabel as String] = label ?? "MacPilot \(account) API key"
             let addStatus = SecItemAdd(item as CFDictionary, nil)
             guard addStatus == errSecSuccess else { throw KeychainError.unexpectedStatus(addStatus) }
         } else if status != errSecSuccess {

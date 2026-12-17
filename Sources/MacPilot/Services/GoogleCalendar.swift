@@ -117,28 +117,27 @@ final class GoogleCalendarService {
         do {
             let verifier = PKCE.verifier()
             let state = UUID().uuidString
-            let receiver = LoopbackReceiver()
-            let port = try await receiver.start()
-            let redirect = "http://127.0.0.1:\(port)"
-
-            var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-            components.queryItems = [
-                URLQueryItem(name: "client_id", value: clientID),
-                URLQueryItem(name: "redirect_uri", value: redirect),
-                URLQueryItem(name: "response_type", value: "code"),
-                URLQueryItem(name: "scope", value: (Self.scopes + extraScopes).joined(separator: " ")),
-                // Incremental consent: keep what was granted before and add the new scopes.
-                URLQueryItem(name: "include_granted_scopes", value: "true"),
-                URLQueryItem(name: "code_challenge", value: PKCE.challenge(for: verifier)),
-                URLQueryItem(name: "code_challenge_method", value: "S256"),
-                URLQueryItem(name: "access_type", value: "offline"),
-                // Always show the account chooser so another account can be added.
-                URLQueryItem(name: "prompt", value: "select_account consent"),
-                URLQueryItem(name: "state", value: state)
-            ] + (loginHint.map { [URLQueryItem(name: "login_hint", value: $0)] } ?? [])
-            NSWorkspace.shared.open(components.url!)
-
-            let query = try await receiver.waitForRedirect(timeout: 300)
+            let receiver = LoopbackReceiver(path: "/", state: state, serviceName: "Google Calendar")
+            var redirect = ""
+            let query = try await receiver.waitForRedirect(timeout: 300) { port in
+                redirect = "http://127.0.0.1:\(port)"
+                var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+                components.queryItems = [
+                    URLQueryItem(name: "client_id", value: clientID),
+                    URLQueryItem(name: "redirect_uri", value: redirect),
+                    URLQueryItem(name: "response_type", value: "code"),
+                    URLQueryItem(name: "scope", value: (Self.scopes + extraScopes).joined(separator: " ")),
+                    // Incremental consent: keep what was granted before and add the new scopes.
+                    URLQueryItem(name: "include_granted_scopes", value: "true"),
+                    URLQueryItem(name: "code_challenge", value: PKCE.challenge(for: verifier)),
+                    URLQueryItem(name: "code_challenge_method", value: "S256"),
+                    URLQueryItem(name: "access_type", value: "offline"),
+                    // Always show the account chooser so another account can be added.
+                    URLQueryItem(name: "prompt", value: "select_account consent"),
+                    URLQueryItem(name: "state", value: state)
+                ] + (loginHint.map { [URLQueryItem(name: "login_hint", value: $0)] } ?? [])
+                return NSWorkspace.shared.open(components.url!)
+            }
             if let error = query["error"] { throw GoogleCalendarError.authorizationDenied(error) }
             guard query["state"] == state else { throw GoogleCalendarError.stateMismatch }
             guard let code = query["code"] else { throw GoogleCalendarError.authorizationDenied("no authorization code") }
@@ -565,85 +564,151 @@ enum PKCE {
     }
 }
 
-private final class Flag: @unchecked Sendable {
-    var value = false
-}
-
-/// A one-shot HTTP listener on 127.0.0.1 that captures the OAuth redirect's query parameters.
+/// Listens only on IPv4 loopback and accepts the callback for this OAuth attempt.
 final class LoopbackReceiver: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.macpilot.oauth-loopback")
+    private let path: String
+    private let state: String
+    private let serviceName: String
     private var listener: NWListener?
+    private var readiness: CheckedContinuation<UInt16, Error>?
     private var continuation: CheckedContinuation<[String: String], Error>?
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var stopped = false
 
-    func start() async throws -> UInt16 {
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: parameters)
-        self.listener = listener
-        return try await withCheckedThrowingContinuation { continuation in
-            // State updates arrive on the serial `queue`, so this flag needs no lock.
-            let resumed = Flag()
-            listener.stateUpdateHandler = { state in
-                guard !resumed.value else { return }
-                switch state {
-                case .ready:
-                    resumed.value = true
-                    continuation.resume(returning: listener.port?.rawValue ?? 0)
-                case .failed(let error):
-                    resumed.value = true
-                    continuation.resume(throwing: error)
-                default:
-                    break
-                }
-            }
-            listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
-            listener.start(queue: queue)
+    init(path: String, state: String, serviceName: String) {
+        self.path = path
+        self.state = state
+        self.serviceName = serviceName
+    }
+
+    @MainActor
+    func waitForRedirect(timeout: TimeInterval, openBrowser: (UInt16) -> Bool) async throws -> [String: String] {
+        try await withTaskCancellationHandler {
+            defer { queue.async { self.stop() } }
+            let port = try await start()
+            try Task.checkCancellation()
+            guard openBrowser(port) else { throw AIError.stream("MacPilot could not open your browser.") }
+            return try await redirect(timeout: timeout)
+        } onCancel: {
+            self.queue.async { self.stop() }
         }
     }
 
-    func waitForRedirect(timeout: TimeInterval) async throws -> [String: String] {
+    private func start() async throws -> UInt16 {
         try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                self.continuation = continuation
-                self.queue.asyncAfter(deadline: .now() + timeout) {
-                    self.finish(.failure(GoogleCalendarError.timedOut))
+            queue.async { [self] in
+                guard !self.stopped else { return continuation.resume(throwing: CancellationError()) }
+                do {
+                    let parameters = NWParameters.tcp
+                    parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+                    let listener = try NWListener(using: parameters)
+                    self.listener = listener
+                    self.readiness = continuation
+                    listener.stateUpdateHandler = { [weak self] state in
+                        guard let self else { return }
+                        switch state {
+                        case .ready:
+                            guard let port = self.listener?.port?.rawValue else { return self.stop(AIError.invalidResponse) }
+                            self.readiness?.resume(returning: port)
+                            self.readiness = nil
+                        case .failed(let error): self.stop(error)
+                        default: break
+                        }
+                    }
+                    listener.newConnectionHandler = { [weak self] connection in
+                        guard let self, !self.stopped else { return connection.cancel() }
+                        self.connections[ObjectIdentifier(connection)] = connection
+                        connection.start(queue: self.queue)
+                        self.readRequest(connection)
+                        self.queue.asyncAfter(deadline: .now() + 5) { [weak self, weak connection] in
+                            if let connection { self?.close(connection) }
+                        }
+                    }
+                    listener.start(queue: self.queue)
+                    self.queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                        guard let self, self.readiness != nil else { return }
+                        self.stop(AIError.stream("MacPilot could not start the browser sign-in listener."))
+                    }
+                } catch {
+                    continuation.resume(throwing: error)
                 }
             }
         }
     }
 
-    private func handle(_ connection: NWConnection) {
-        connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, _ in
-            guard let self else { return }
-            let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            let query = Self.query(fromRequest: request)
-            let success = query["code"] != nil
-            let message = success
-                ? "MacPilot is connected to Google Calendar. You can close this tab."
-                : "MacPilot did not get access to Google Calendar. You can close this tab and try again."
-            let html = "<html><body style=\"font-family:-apple-system;padding:40px\"><h2>\(message)</h2></body></html>"
-            let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)"
-            connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
-            // Ignore stray requests such as /favicon.ico.
-            if !query.isEmpty { self.finish(.success(query)) }
+    private var callback: [String: String]?
+
+    private func redirect(timeout: TimeInterval) async throws -> [String: String] {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                if let callback = self.callback { return continuation.resume(returning: callback) }
+                guard !self.stopped else { return continuation.resume(throwing: CancellationError()) }
+                self.continuation = continuation
+                self.queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+                    guard let self else { return }
+                    self.stop(AIError.stream("\(self.serviceName) sign-in timed out. Try again."))
+                }
+            }
         }
     }
 
-    private func finish(_ result: Result<[String: String], Error>) {
-        guard let continuation else { return }
-        self.continuation = nil
+    private func readRequest(_ connection: NWConnection, received: Data = Data()) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, complete, error in
+            guard let self, !self.stopped else { return connection.cancel() }
+            let request = received + (data ?? Data())
+            guard request.count <= 16_384, error == nil else { return self.close(connection) }
+            guard let lineEnd = request.firstIndex(of: 10) else {
+                if complete { self.close(connection) } else { self.readRequest(connection, received: request) }
+                return
+            }
+            let line = String(decoding: request[..<lineEnd], as: UTF8.self)
+            let query = Self.query(fromRequest: line, path: self.path)
+            let accepted = self.callback == nil && query["state"] == self.state &&
+                (query["code"] != nil || query["error"] != nil)
+            let status = accepted ? "200 OK" : "404 Not Found"
+            let message = accepted ? "Return to MacPilot to finish sign-in. You can close this tab." : "OAuth callback not found."
+            let response = "HTTP/1.1 \(status)\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: \(message.utf8.count)\r\nConnection: close\r\n\r\n\(message)"
+            if accepted { self.callback = query }
+            connection.send(content: Data(response.utf8), completion: .contentProcessed { [weak self] _ in
+                guard let self else { return connection.cancel() }
+                self.close(connection)
+                if accepted {
+                    self.continuation?.resume(returning: query)
+                    self.continuation = nil
+                }
+            })
+        }
+    }
+
+    private func close(_ connection: NWConnection) {
+        connections.removeValue(forKey: ObjectIdentifier(connection))
+        connection.cancel()
+    }
+
+    private func stop(_ error: Error = CancellationError()) {
+        stopped = true
         listener?.cancel()
         listener = nil
-        continuation.resume(with: result)
+        for connection in connections.values { connection.cancel() }
+        connections.removeAll()
+        readiness?.resume(throwing: error)
+        readiness = nil
+        continuation?.resume(throwing: error)
+        continuation = nil
     }
 
-    static func query(fromRequest request: String) -> [String: String] {
-        guard let line = request.split(separator: "\r\n").first ?? request.split(separator: "\n").first else { return [:] }
+    static func query(fromRequest request: String, path: String? = nil) -> [String: String] {
+        guard let line = request.split(whereSeparator: \.isNewline).first else { return [:] }
         let parts = line.split(separator: " ")
-        guard parts.count >= 2, let components = URLComponents(string: "http://127.0.0.1" + parts[1]) else { return [:] }
+        guard parts.count == 3, parts[0] == "GET", parts[1].hasPrefix("/"),
+              let components = URLComponents(string: "http://127.0.0.1" + parts[1]),
+              path == nil || path == components.percentEncodedPath else { return [:] }
         var result: [String: String] = [:]
-        for item in components.queryItems ?? [] { result[item.name] = item.value ?? "" }
+        for item in components.queryItems ?? [] {
+            guard result[item.name] == nil, let value = item.value else { return [:] }
+            result[item.name] = value
+        }
         return result
     }
 }

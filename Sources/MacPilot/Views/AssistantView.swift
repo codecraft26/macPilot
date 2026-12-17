@@ -145,6 +145,9 @@ struct ChatPane: View {
 
     private var modelOptions: [String] {
         var models = Prefs.cachedModels(for: conversation.provider)
+        if conversation.provider == .chatGPT, !models.contains(ChatGPTClient.automaticModel) {
+            models.insert(ChatGPTClient.automaticModel, at: 0)
+        }
         if !conversation.model.isEmpty, !models.contains(conversation.model) {
             models.insert(conversation.model, at: 0)
         }
@@ -164,9 +167,10 @@ struct ChatPane: View {
             }
             .labelsHidden()
             .frame(width: 110)
+            if conversation.provider == .chatGPT && ChatGPTAccount.shared.isConnected { ChatGPTPlanUsageLabel() }
             Picker("Model", selection: $conversation.model) {
                 ForEach(modelOptions, id: \.self) { model in
-                    Text(model).tag(model)
+                    Text(conversation.provider == .chatGPT && model == ChatGPTClient.automaticModel ? "Automatic" : model).tag(model)
                 }
             }
             .labelsHidden()

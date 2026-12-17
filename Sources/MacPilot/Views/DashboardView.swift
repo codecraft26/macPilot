@@ -464,10 +464,19 @@ private struct ProviderStatusCard: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            providerRow(AIProviderID.allCases)
+            providerRow(AIProviderID.allCases.filter { configured[$0] == true })
+        }
+        .card(padding: DS.Space.s)
+        .onAppear(perform: refresh)
+    }
+
+    private func providerRow(_ providers: [AIProviderID]) -> some View {
         HStack(spacing: DS.Space.m) {
             IconTile(systemImage: "key.fill", color: .gray, size: 20)
             Text("AI providers").font(.headline)
-            ForEach(AIProviderID.allCases) { provider in
+            ForEach(providers) { provider in
                 HStack(spacing: DS.Space.xxs) {
                     Circle()
                         .fill(configured[provider] == true ? Color.green : Color.secondary.opacity(0.4))
@@ -482,8 +491,6 @@ private struct ProviderStatusCard: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
         }
-        .card(padding: DS.Space.s)
-        .onAppear(perform: refresh)
     }
 
     private func refresh() {
@@ -494,6 +501,7 @@ private struct ProviderStatusCard: View {
 
     private func statusText(_ provider: AIProviderID) -> String {
         if !Prefs.isEnabled(provider) { return "off" }
+        if (provider == .chatGPT || provider.usesGoogleCloud) && configured[provider] != true { return "not connected" }
         if provider.requiresAPIKey && configured[provider] != true { return "no key" }
         return Prefs.model(for: provider)
     }

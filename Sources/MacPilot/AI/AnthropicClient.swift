@@ -1,12 +1,19 @@
 import Foundation
 
-/// Claude through the Messages API (raw HTTP; there is no official Swift SDK), either on the
-/// Anthropic API or on Claude in Amazon Bedrock (`bedrock-mantle`), which serves the same request
-/// body and SSE stream at a different URL with AWS authentication.
+/// Claude Messages and SSE streaming through Anthropic, Amazon Bedrock, or Google Cloud.
 struct AnthropicClient: ChatProvider {
     enum Backend {
         case anthropic
         case bedrock
+        case googleCloud
+
+        var provider: AIProviderID {
+            switch self {
+            case .anthropic: return .anthropic
+            case .bedrock: return .bedrock
+            case .googleCloud: return .claudeGoogleCloud
+            }
+        }
     }
 
     var backend: Backend = .anthropic
@@ -18,8 +25,6 @@ struct AnthropicClient: ChatProvider {
         "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"
     ]
 
-    private var providerID: AIProviderID { backend == .bedrock ? .bedrock : .anthropic }
-
     // MARK: Requests
 
     private func anthropicKey() throws -> String {
@@ -30,9 +35,13 @@ struct AnthropicClient: ChatProvider {
     }
 
     /// Builds a POST to the Messages endpoint with authentication applied. `body` must be final.
-    func messagesRequest(body: [String: Any], useFallbackBeta: Bool) throws -> URLRequest {
-        let data = try JSONSerialization.data(withJSONObject: body)
+    func messagesRequest(body: [String: Any], useFallbackBeta: Bool) async throws -> URLRequest {
         switch backend {
+        case .googleCloud:
+            let endpoint = try GoogleCloudConfig.Endpoint.current()
+            let (url, payload) = try Self.googleCloudPayload(body: body, endpoint: endpoint)
+            let token = try await GoogleCloudConnection.shared.accessToken()
+            return try endpoint.request(url: url, token: token, body: payload)
         case .anthropic:
             var request = URLRequest(url: anthropicBaseURL.appendingPathComponent("messages"))
             request.httpMethod = "POST"
@@ -42,9 +51,10 @@ struct AnthropicClient: ChatProvider {
             if useFallbackBeta {
                 request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
             }
-            request.httpBody = data
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
             return request
         case .bedrock:
+            let data = try JSONSerialization.data(withJSONObject: body)
             let url = BedrockConfig.messagesURL
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
@@ -57,9 +67,18 @@ struct AnthropicClient: ChatProvider {
         }
     }
 
+    static func googleCloudPayload(body: [String: Any], endpoint: GoogleCloudConfig.Endpoint) throws -> (URL, [String: Any]) {
+        var payload = body
+        guard let model = payload.removeValue(forKey: "model") as? String else { throw AIError.invalidResponse }
+        payload["anthropic_version"] = "vertex-2023-10-16"
+        if (payload["tools"] as? [[String: Any]])?.isEmpty == true { payload.removeValue(forKey: "tools") }
+        let url = try endpoint.claudeURL(model: model, streaming: payload["stream"] as? Bool == true)
+        return (url, payload)
+    }
+
     func stream(model: String, system: String?, turns: [ChatTurn]) -> AsyncThrowingStream<StreamChunk, Error> {
         let backend = backend
-        let provider = providerID
+        let provider = backend.provider
         return HTTPSupport.makeStream { continuation in
             var body: [String: Any] = [
                 "model": model,
@@ -78,7 +97,7 @@ struct AnthropicClient: ChatProvider {
             if useFallback {
                 body["fallbacks"] = "default"
             }
-            var request = try messagesRequest(body: body, useFallbackBeta: useFallback)
+            var request = try await messagesRequest(body: body, useFallbackBeta: useFallback)
             request.timeoutInterval = 600
 
             let (bytes, response) = try await HTTPSupport.session.bytes(for: request)
@@ -87,7 +106,7 @@ struct AnthropicClient: ChatProvider {
         }
     }
 
-    /// Anthropic Messages SSE events → chunks. Shared by both backends.
+    /// Anthropic Messages SSE events → chunks.
     static func parseStream<Lines: AsyncSequence>(
         _ lines: Lines,
         into continuation: AsyncThrowingStream<StreamChunk, Error>.Continuation
@@ -143,19 +162,20 @@ struct AnthropicClient: ChatProvider {
             let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let items = object?["data"] as? [[String: Any]] ?? []
             return items.compactMap { $0["id"] as? String }
-        case .bedrock:
-            // Bedrock has no Models endpoint: check access with a tiny request to the configured model.
-            let model = Prefs.model(for: .bedrock)
+        case .bedrock, .googleCloud:
+            // Test the selected model, since availability depends on the project or region.
+            let provider = backend.provider
+            let model = Prefs.model(for: provider)
             let body: [String: Any] = [
                 "model": model,
                 "max_tokens": 16,
                 "messages": [["role": "user", "content": "ping"]]
             ]
-            var request = try messagesRequest(body: body, useFallbackBeta: false)
+            var request = try await messagesRequest(body: body, useFallbackBeta: false)
             request.timeoutInterval = 60
             let (data, response) = try await HTTPSupport.session.data(for: request)
-            try HTTPSupport.ensureOK(response, data: data, provider: .bedrock)
-            return AIProviderID.bedrock.suggestedModels
+            try HTTPSupport.ensureOK(response, data: data, provider: provider)
+            return provider.suggestedModels
         }
     }
 }

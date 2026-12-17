@@ -10,6 +10,8 @@ enum PrefKey {
     static let transcriptionModel = "routing.transcriptionModel"
     static let whisperExecutable = "transcription.whisperExecutable"
     static let whisperModel = "transcription.whisperModel"
+    static let googleCloudProject = "googleCloud.project"
+    static let googleCloudLocation = "googleCloud.location"
     static let ollamaBaseURL = "ollama.baseURL"
     static let defaultSystemPrompt = "assistant.systemPrompt"
     static let microphoneID = "recording.microphoneID"

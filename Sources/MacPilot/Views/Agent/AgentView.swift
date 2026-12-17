@@ -523,6 +523,9 @@ struct AgentSettingsView: View {
                         .font(.callout).foregroundStyle(.orange)
                 }
                 TextField("Model", text: $settings.model)
+                if settings.provider == .chatGPT && ChatGPTAccount.shared.isConnected {
+                    ChatGPTPlanUsageLabel()
+                }
                 HStack {
                     Button(testing ? "Testing…" : "Test connection") { testConnection() }.disabled(testing)
                     if let testResult { Text(testResult).font(.caption).foregroundStyle(testResult.hasPrefix("✓") ? .green : .orange).lineLimit(2) }
@@ -534,7 +537,7 @@ struct AgentSettingsView: View {
                 }
                 Text(settings.providerExplicit
                      ? "The agent uses exactly this provider and model. If it fails, the task fails — MacPilot never switches to another provider on its own."
-                     : "Picked automatically from the providers you've set up (your default first, then Bedrock, Anthropic, OpenAI, Ollama). Choose one to pin it.")
+                     : "Picked automatically from the providers you've set up (your default first, then the first configured provider). Choose one to pin it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Workspaces") {

@@ -62,10 +62,16 @@ struct ProvidersSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("API keys are stored in your macOS Keychain and are never written to logs, settings files or the database.")
+                Text("API keys and ChatGPT session credentials are stored in your macOS Keychain.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                ForEach(AIProviderID.allCases) { provider in
+                ForEach(AIProviderID.allCases.filter { !$0.usesGoogleCloud }) { provider in
+                    ProviderCard(provider: provider)
+                }
+                GroupBox("Google Cloud account") {
+                    GoogleCloudConnectionView().padding(8)
+                }
+                ForEach(AIProviderID.allCases.filter(\.usesGoogleCloud)) { provider in
                     ProviderCard(provider: provider)
                 }
             }
@@ -104,14 +110,19 @@ private struct ProviderCard: View {
                 }
                 Text(provider.dataNotice).font(.caption).foregroundStyle(.secondary)
 
-                if provider == .bedrock {
+                if provider == .chatGPT {
+                    ChatGPTAccountView {
+                        models = Prefs.cachedModels(for: provider)
+                        testConnection()
+                    }
+                } else if provider == .bedrock {
                     BedrockCredentialsSection(onChange: { saved in
                         hasKey = provider.hasCredentials
                         if saved { testConnection() }
                     })
                 } else if provider.requiresAPIKey {
                     keyRow
-                } else {
+                } else if provider == .ollama {
                     HStack {
                         Text("Server URL").frame(width: 90, alignment: .leading)
                         TextField("http://localhost:11434", text: $ollamaURL)
@@ -122,7 +133,7 @@ private struct ProviderCard: View {
                 HStack {
                     Text("Model").frame(width: 90, alignment: .leading)
                     Picker("", selection: $model) {
-                        ForEach(modelOptions, id: \.self) { Text($0).tag($0) }
+                        ForEach(modelOptions, id: \.self) { Text($0 == ChatGPTClient.automaticModel && provider == .chatGPT ? "Automatic" : $0).tag($0) }
                     }
                     .labelsHidden()
                     .frame(maxWidth: 280)
@@ -135,7 +146,7 @@ private struct ProviderCard: View {
                     Button(action: testConnection) {
                         if isTesting { ProgressView().controlSize(.small) } else { Text("Test connection") }
                     }
-                    .disabled(isTesting || (provider.requiresAPIKey && !hasKey))
+                    .disabled(isTesting || !canTest)
                     if let status {
                         Label(status, systemImage: statusIsError ? "xmark.octagon" : "checkmark.circle")
                             .foregroundStyle(statusIsError ? .red : .green)
@@ -152,6 +163,16 @@ private struct ProviderCard: View {
         }
     }
 
+    private var canTest: Bool {
+        if provider.usesGoogleCloud {
+            return GoogleCloudConnection.shared.signedIn && !GoogleCloudConnection.shared.busy
+        }
+        if provider == .chatGPT {
+            return ChatGPTAccount.shared.isConnected && !ChatGPTAccount.shared.busy
+        }
+        return !provider.requiresAPIKey || hasKey
+    }
+
     private var keyRow: some View {
         HStack {
             Text("API key").frame(width: 90, alignment: .leading)
@@ -165,7 +186,7 @@ private struct ProviderCard: View {
     }
 
     private var modelOptions: [String] {
-        var options = models
+        var options = provider == .chatGPT && !models.contains(provider.defaultModel) ? [provider.defaultModel] + models : models
         if !model.isEmpty, !options.contains(model) { options.insert(model, at: 0) }
         return options
     }
@@ -201,13 +222,18 @@ private struct ProviderCard: View {
         Task {
             do {
                 let fetched = try await AIRouter.client(for: provider).listModels()
+                if provider == .chatGPT && fetched.isEmpty {
+                    throw AIError.stream("Your ChatGPT plan returned no available models.")
+                }
                 if !fetched.isEmpty {
                     Prefs.setCachedModels(fetched, for: provider)
                     models = fetched
                 }
-                setStatus(provider == .bedrock
-                          ? "Connected to Bedrock in \(BedrockConfig.region); \(Prefs.model(for: .bedrock)) answered."
-                          : "Connected. \(fetched.count) models available.", error: false)
+                if provider == .bedrock || provider.usesGoogleCloud {
+                    setStatus("Connected. \(Prefs.model(for: provider)) answered.", error: false)
+                } else {
+                    setStatus("Connected. \(fetched.count) models available.", error: false)
+                }
             } catch {
                 setStatus(AIError.describe(error), error: true)
             }
@@ -495,6 +521,9 @@ struct UsageSettingsView: View {
 
     var body: some View {
         Form {
+            Section("ChatGPT plan") {
+                Link("Manage usage", destination: ChatGPTAccount.usageURL)
+            }
             Section {
                 ForEach(AIProviderID.allCases) { provider in
                     UsageRow(provider: provider, usage: usage[provider] ?? .init()) {
