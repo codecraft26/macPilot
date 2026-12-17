@@ -13,6 +13,7 @@ struct GoogleCloudConnectionView: View {
                 TextField("Project ID or number", text: $project)
                     .textFieldStyle(.roundedBorder)
             }
+            .disabled(account.busy)
             HStack {
                 Text("Location").frame(width: 100, alignment: .leading)
                 TextField("global", text: $location)

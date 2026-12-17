@@ -467,6 +467,7 @@ private struct ProviderStatusCard: View {
         ViewThatFits(in: .horizontal) {
             providerRow(AIProviderID.allCases)
             providerRow(AIProviderID.allCases.filter { configured[$0] == true })
+            providerRow([])
         }
         .card(padding: DS.Space.s)
         .onAppear(perform: refresh)

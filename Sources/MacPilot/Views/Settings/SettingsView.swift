@@ -229,7 +229,9 @@ private struct ProviderCard: View {
                     Prefs.setCachedModels(fetched, for: provider)
                     models = fetched
                 }
-                if provider == .bedrock || provider.usesGoogleCloud {
+                if provider == .bedrock {
+                    setStatus("Connected to Bedrock in \(BedrockConfig.region). \(Prefs.model(for: provider)) answered.", error: false)
+                } else if provider.usesGoogleCloud {
                     setStatus("Connected. \(Prefs.model(for: provider)) answered.", error: false)
                 } else {
                     setStatus("Connected. \(fetched.count) models available.", error: false)

@@ -14,8 +14,12 @@ enum GoogleCloudConfig {
 
     static var executable: String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return ["/opt/homebrew/bin/gcloud", "/usr/local/bin/gcloud", "\(home)/google-cloud-sdk/bin/gcloud"]
-            .first(where: FileManager.default.isExecutableFile(atPath:))
+        let usual = ["/opt/homebrew/bin/gcloud", "/usr/local/bin/gcloud", "\(home)/google-cloud-sdk/bin/gcloud"]
+        let configured = (ProcessInfo.processInfo.environment["PATH"] ?? "")
+            .split(separator: ":")
+            .filter { $0.hasPrefix("/") }
+            .map { "\($0)/gcloud" }
+        return (usual + configured).first(where: FileManager.default.isExecutableFile(atPath:))
     }
 
     struct Endpoint {

@@ -215,7 +215,7 @@ Every step can be skipped, you can go back and forth (Return continues, ⌘[ goe
    xattr -dr com.apple.quarantine /Applications/MacPilot.app
    ```
 4. MacPilot lives in the menu bar and **opens automatically when you log in** (turn that off in **Settings → Shortcuts → Startup** or the menu bar's “Open at Login”; macOS also lists it under System Settings → General → Login Items).
-5. In **Settings → Providers**, connect a ChatGPT account or add an API key (Anthropic, OpenAI or AWS). Grant Microphone, Accessibility and Screen Recording when you use features that need them.
+5. In **Settings → Providers**, connect ChatGPT or Google Cloud, or add an API key (Anthropic, OpenAI or AWS). Grant Microphone, Accessibility and Screen Recording when you use features that need them.
 
 SHA-256 of the DMG: `27f9378ed80878967cf71858cd2b5083bd9e9e8f577d83582e28b36940e6cb49`
 
@@ -256,7 +256,9 @@ On first launch the dashboard opens on **Settings → Providers**. Save an Anthr
 
 For keyless ChatGPT, open **Settings → Providers → ChatGPT plan → Continue with ChatGPT**. Finish sign-in in your browser and allow plan usage. Select **ChatGPT plan** in **Settings → Routing** for chat and transcript summaries, or in **Settings → Agent** for the agent. **Automatic** uses the first model in your account’s available catalog. Manage the connected account, sign out, or open ChatGPT usage settings from the provider card. ChatGPT plan access covers eligible AI requests. Audio transcription still uses its separately configured provider.
 
-Claude in MacPilot uses an Anthropic API key or Amazon Bedrock credentials. Claude subscription sign-in is available in Anthropic’s own apps, including Claude Code.
+For keyless **Gemini** or **Claude**, install the [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install), then open **Settings → Providers → Google Cloud account**. Enter a billing-enabled project ID and location, then click **Sign in with Google Cloud**. The project needs the Gemini platform API enabled, and your account needs permission to use the project and run model predictions. To use **Claude (Google Cloud)**, enable the selected Claude model in [Model Garden](https://console.cloud.google.com/vertex-ai/model-garden). Enable and test **Gemini (Google Cloud)** or **Claude (Google Cloud)** in Providers, then choose the provider in **Routing** or **Agent**. Requests are billed to the Google Cloud project. MacPilot uses a dedicated Cloud SDK configuration for this sign-in.
+
+Claude is also available with an Anthropic API key or Amazon Bedrock credentials. Consumer Gemini and Claude subscriptions are separate from Google Cloud model usage.
 
 ### Installing on another Mac
 
