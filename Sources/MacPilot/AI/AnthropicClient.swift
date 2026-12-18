@@ -1,17 +1,15 @@
 import Foundation
 
-/// Claude Messages and SSE streaming through Anthropic, Amazon Bedrock, or Google Cloud.
+/// Claude Messages and SSE streaming through Anthropic or Amazon Bedrock.
 struct AnthropicClient: ChatProvider {
     enum Backend {
         case anthropic
         case bedrock
-        case googleCloud
 
         var provider: AIProviderID {
             switch self {
             case .anthropic: return .anthropic
             case .bedrock: return .bedrock
-            case .googleCloud: return .claudeGoogleCloud
             }
         }
     }
@@ -37,11 +35,6 @@ struct AnthropicClient: ChatProvider {
     /// Builds a POST to the Messages endpoint with authentication applied. `body` must be final.
     func messagesRequest(body: [String: Any], useFallbackBeta: Bool) async throws -> URLRequest {
         switch backend {
-        case .googleCloud:
-            let endpoint = try GoogleCloudConfig.Endpoint.current()
-            let (url, payload) = try Self.googleCloudPayload(body: body, endpoint: endpoint)
-            let token = try await GoogleCloudConnection.shared.accessToken()
-            return try endpoint.request(url: url, token: token, body: payload)
         case .anthropic:
             var request = URLRequest(url: anthropicBaseURL.appendingPathComponent("messages"))
             request.httpMethod = "POST"
@@ -65,15 +58,6 @@ struct AnthropicClient: ChatProvider {
             request.httpBody = data
             return request
         }
-    }
-
-    static func googleCloudPayload(body: [String: Any], endpoint: GoogleCloudConfig.Endpoint) throws -> (URL, [String: Any]) {
-        var payload = body
-        guard let model = payload.removeValue(forKey: "model") as? String else { throw AIError.invalidResponse }
-        payload["anthropic_version"] = "vertex-2023-10-16"
-        if (payload["tools"] as? [[String: Any]])?.isEmpty == true { payload.removeValue(forKey: "tools") }
-        let url = try endpoint.claudeURL(model: model, streaming: payload["stream"] as? Bool == true)
-        return (url, payload)
     }
 
     func stream(model: String, system: String?, turns: [ChatTurn]) -> AsyncThrowingStream<StreamChunk, Error> {
@@ -162,7 +146,7 @@ struct AnthropicClient: ChatProvider {
             let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let items = object?["data"] as? [[String: Any]] ?? []
             return items.compactMap { $0["id"] as? String }
-        case .bedrock, .googleCloud:
+        case .bedrock:
             // Test the selected model, since availability depends on the project or region.
             let provider = backend.provider
             let model = Prefs.model(for: provider)

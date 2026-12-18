@@ -216,7 +216,7 @@ struct OpenAIAgentAdapter: AgentModelAdapter {
         for message in messages {
             switch message {
             case .user(let text): wire.append(["role": "user", "content": text])
-            case let .assistant(text, calls, raw):
+            case let .assistant(text, calls, _):
                 var item: [String: Any] = ["role": "assistant", "content": text]
                 if !calls.isEmpty {
                     item["tool_calls"] = calls.map { ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.rawArguments]] }

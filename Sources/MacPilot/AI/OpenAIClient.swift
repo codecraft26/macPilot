@@ -1,6 +1,6 @@
 import Foundation
 
-/// Chat Completions for OpenAI and the Google Cloud compatibility endpoint.
+/// Chat Completions for OpenAI.
 struct OpenAIClient: ChatProvider {
     var provider: AIProviderID = .openAI
     private let baseURL = URL(string: "https://api.openai.com/v1")!
@@ -20,25 +20,11 @@ struct OpenAIClient: ChatProvider {
     }
 
     func completionRequest(body: [String: Any]) async throws -> URLRequest {
-        if provider == .gemini {
-            let endpoint = try GoogleCloudConfig.Endpoint.current()
-            let token = try await GoogleCloudConnection.shared.accessToken()
-            return try endpoint.request(url: endpoint.geminiURL, token: token, body: Self.geminiPayload(body))
-        }
         var request = makeRequest(path: "chat/completions", key: try apiKey())
         request.httpMethod = "POST"
         request.timeoutInterval = 600
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
-    }
-
-    static func geminiPayload(_ body: [String: Any]) -> [String: Any] {
-        var payload = body
-        if let model = payload["model"] as? String, !model.hasPrefix("google/") {
-            payload["model"] = "google/" + model
-        }
-        if (payload["tools"] as? [[String: Any]])?.isEmpty == true { payload.removeValue(forKey: "tools") }
-        return payload
     }
 
     func stream(model: String, system: String?, turns: [ChatTurn]) -> AsyncThrowingStream<StreamChunk, Error> {
@@ -88,15 +74,6 @@ struct OpenAIClient: ChatProvider {
     }
 
     func listModels() async throws -> [String] {
-        if provider == .gemini {
-            let request = try await completionRequest(body: [
-                "model": Prefs.model(for: provider),
-                "messages": [["role": "user", "content": "Reply with OK."]],
-                "max_tokens": 32
-            ])
-            _ = try await AgentAdapters.post(request, provider: provider)
-            return provider.suggestedModels
-        }
         let key = try apiKey()
         let request = makeRequest(path: "models", key: key)
         let (data, response) = try await HTTPSupport.session.data(for: request)

@@ -6,6 +6,10 @@ struct PlanCLIClient: ChatProvider {
 
     static func executable(for provider: AIProviderID) -> String? {
         let name = provider == .geminiPlan ? "agy" : "copilot"
+        return findExecutable(named: name)
+    }
+
+    static func findExecutable(named name: String) -> String? {
         let search = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
                       FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin").path]
             + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
