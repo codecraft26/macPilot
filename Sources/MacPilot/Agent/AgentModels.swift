@@ -247,7 +247,8 @@ struct AgentSettings: Equatable {
         var settings = AgentSettings()
         let saved = defaults.string(forKey: Keys.provider).flatMap(AIProviderID.init(rawValue:))
         settings.providerExplicit = defaults.bool(forKey: Keys.explicit) && saved != nil
-        switch ProviderResolver.resolve(explicit: settings.providerExplicit ? saved : nil, preferred: preferred, availability) {
+        let agentPreferred = preferred?.usesPlanCLI == true ? nil : preferred
+        switch ProviderResolver.resolve(explicit: settings.providerExplicit ? saved : nil, preferred: agentPreferred, availability) {
         case .use(let provider):
             settings.provider = provider
         case let .offer(chosen, alternative):
@@ -283,7 +284,7 @@ struct AgentSettings: Equatable {
         defaults.set(true, forKey: doneKey)
         guard let saved = defaults.string(forKey: Keys.provider).flatMap(AIProviderID.init(rawValue:)),
               !defaults.bool(forKey: Keys.explicit), !availability.has(saved),
-              let next = ProviderResolver.firstConfigured(preferred: preferred, availability), next != saved else { return nil }
+              let next = ProviderResolver.firstConfigured(preferred: preferred?.usesPlanCLI == true ? nil : preferred, availability), next != saved else { return nil }
         defaults.set(next.rawValue, forKey: Keys.provider)
         defaults.set(modelFor(next), forKey: Keys.model)
         return next

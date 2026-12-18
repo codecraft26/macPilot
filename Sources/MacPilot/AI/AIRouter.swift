@@ -8,6 +8,7 @@ enum AIRouter {
         case .bedrock: return AnthropicClient(backend: .bedrock)
         case .openAI: return OpenAIClient()
         case .gemini: return OpenAIClient(provider: .gemini)
+        case .geminiPlan, .copilotPlan: return PlanCLIClient(provider: provider)
         case .claudeGoogleCloud: return AnthropicClient(backend: .googleCloud)
         case .chatGPT: return ChatGPTClient()
         case .ollama: return OllamaClient(baseURL: Prefs.ollamaBaseURL)

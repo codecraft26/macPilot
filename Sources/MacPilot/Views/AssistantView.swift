@@ -170,7 +170,7 @@ struct ChatPane: View {
             if conversation.provider == .chatGPT && ChatGPTAccount.shared.isConnected { ChatGPTPlanUsageLabel() }
             Picker("Model", selection: $conversation.model) {
                 ForEach(modelOptions, id: \.self) { model in
-                    Text(conversation.provider == .chatGPT && model == ChatGPTClient.automaticModel ? "Automatic" : model).tag(model)
+                    Text((conversation.provider == .chatGPT || conversation.provider.usesPlanCLI) && model == "automatic" ? "Automatic" : model).tag(model)
                 }
             }
             .labelsHidden()

@@ -71,7 +71,7 @@ enum AgentPricing {
     static func rates(provider: AIProviderID, model: String) -> (input: Double, output: Double) {
         let name = model.lowercased()
         switch provider {
-        case .ollama, .chatGPT: return (0, 0)
+        case .ollama, .chatGPT, .geminiPlan, .copilotPlan: return (0, 0)
         case .gemini:
             let regional = (try? GoogleCloudConfig.Endpoint.current().location) ?? GoogleCloudConfig.defaultLocation
             let multiplier = regional == GoogleCloudConfig.defaultLocation ? 1.0 : 1.1
@@ -108,6 +108,7 @@ enum AgentAdapters {
         case .bedrock: return AnthropicAgentAdapter(backend: .bedrock, model: model)
         case .claudeGoogleCloud: return AnthropicAgentAdapter(backend: .googleCloud, model: model)
         case .gemini: return OpenAIAgentAdapter(model: model, provider: .gemini)
+        case .geminiPlan, .copilotPlan: return PlanCLIAgentAdapter(model: model, provider: provider)
         case .openAI: return OpenAIAgentAdapter(model: model)
         case .chatGPT: return ChatGPTAgentAdapter(model: model)
         case .ollama: return OllamaAgentAdapter(model: model, baseURL: Prefs.ollamaBaseURL)

@@ -57,6 +57,18 @@ final class ProviderResolverTests: XCTestCase {
         XCTAssertEqual(settings.workspaceRoots, ["/tmp"])
     }
 
+    func testChatPlanDoesNotBecomeAgentProvider() {
+        let settings = AgentSettings.load(defaults(), availability: Availability(bedrock: true, copilotPlan: true),
+                                          preferred: .copilotPlan)
+        XCTAssertEqual(settings.provider, .bedrock)
+        XCTAssertFalse(AgentAdapters.make(provider: .copilotPlan, model: "automatic").capabilities.toolCalling)
+
+        let store = defaults()
+        store.set("anthropic", forKey: "agent.provider")
+        XCTAssertEqual(AgentSettings.migrateProvider(store, availability: Availability(bedrock: true, copilotPlan: true),
+                                                      preferred: .copilotPlan), .bedrock)
+    }
+
     func testExplicitPickWithoutKeyIsOfferedNotSwitched() {
         let store = defaults()
         var picked = AgentSettings()

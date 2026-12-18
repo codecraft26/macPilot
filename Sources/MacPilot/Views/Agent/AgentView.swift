@@ -502,7 +502,7 @@ struct AgentSettingsView: View {
         Form {
             Section("Model") {
                 Picker("Provider", selection: $settings.provider) {
-                    ForEach(AIProviderID.allCases) { Text($0.displayName).tag($0) }
+                    ForEach(AIProviderID.allCases.filter { !$0.usesPlanCLI }) { Text($0.displayName).tag($0) }
                 }
                 .onChange(of: settings.provider) { _, provider in
                     settings.model = Prefs.model(for: provider)

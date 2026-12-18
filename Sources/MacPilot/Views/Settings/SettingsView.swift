@@ -62,7 +62,7 @@ struct ProvidersSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("API keys and ChatGPT session credentials are stored in your macOS Keychain.")
+                Text("API keys and ChatGPT session credentials are stored in your macOS Keychain. Plan CLIs keep their own sign-in.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 ForEach(AIProviderID.allCases.filter { !$0.usesGoogleCloud }) { provider in
@@ -115,6 +115,11 @@ private struct ProviderCard: View {
                         models = Prefs.cachedModels(for: provider)
                         testConnection()
                     }
+                } else if provider.usesPlanCLI {
+                    PlanCLIConnectionView(provider: provider) {
+                        hasKey = provider.hasCredentials
+                        testConnection()
+                    }
                 } else if provider == .bedrock {
                     BedrockCredentialsSection(onChange: { saved in
                         hasKey = provider.hasCredentials
@@ -133,7 +138,7 @@ private struct ProviderCard: View {
                 HStack {
                     Text("Model").frame(width: 90, alignment: .leading)
                     Picker("", selection: $model) {
-                        ForEach(modelOptions, id: \.self) { Text($0 == ChatGPTClient.automaticModel && provider == .chatGPT ? "Automatic" : $0).tag($0) }
+                        ForEach(modelOptions, id: \.self) { Text($0 == "automatic" && (provider == .chatGPT || provider.usesPlanCLI) ? "Automatic" : $0).tag($0) }
                     }
                     .labelsHidden()
                     .frame(maxWidth: 280)
@@ -170,6 +175,7 @@ private struct ProviderCard: View {
         if provider == .chatGPT {
             return ChatGPTAccount.shared.isConnected && !ChatGPTAccount.shared.busy
         }
+        if provider.usesPlanCLI { return provider.hasCredentials }
         return !provider.requiresAPIKey || hasKey
     }
 

@@ -209,8 +209,8 @@ private struct ProviderStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepHeader(step: .provider, subtitle: "Pick the AI MacPilot uses for chat, summaries and the agent.")
-            WhyLine(text: "Without a provider, AI features (assistant, summaries, agent) can't run. Already set up Claude via Bedrock? It's picked for you. Ollama keeps everything on this Mac.")
+            StepHeader(step: .provider, subtitle: "Pick the AI MacPilot uses for chat and summaries.")
+            WhyLine(text: "The agent also needs a provider with MacPilot tool support. Plan CLI providers currently support chat and summaries. Ollama keeps requests on this Mac.")
             Picker("Provider", selection: $provider) {
                 ForEach(AIProviderID.allCases) { Text($0.displayName).tag($0) }
             }
@@ -231,6 +231,11 @@ private struct ProviderStep: View {
                 ChatGPTAccountView { if provider == .chatGPT { test() } }
                 if ChatGPTAccount.shared.isConnected {
                     Button("Use ChatGPT & test") { test() }.disabled(busy || ChatGPTAccount.shared.busy)
+                }
+            case .geminiPlan, .copilotPlan:
+                PlanCLIConnectionView(provider: provider) { test() }
+                if provider.hasCredentials {
+                    Button("Use \(provider.shortName) & test") { test() }.disabled(busy)
                 }
             case .bedrock:
                 if provider.hasCredentials {
@@ -267,13 +272,14 @@ private struct ProviderStep: View {
         UserDefaults.standard.set(provider.rawValue, forKey: PrefKey.chatProvider)
         UserDefaults.standard.set(provider.rawValue, forKey: PrefKey.analysisProvider)
         UserDefaults.standard.set(true, forKey: PrefKey.enabled(provider))
-        // The agent, memory, search Ask and smart reminders use the same provider.
-        var agent = AgentSettings.load()
-        agent.provider = provider
-        agent.model = Prefs.model(for: provider)
-        agent.providerExplicit = true
-        agent.providerOffer = nil
-        agent.save()
+        if !provider.usesPlanCLI {
+            var agent = AgentSettings.load()
+            agent.provider = provider
+            agent.model = Prefs.model(for: provider)
+            agent.providerExplicit = true
+            agent.providerOffer = nil
+            agent.save()
+        }
     }
 
     private func saveAndTest() {

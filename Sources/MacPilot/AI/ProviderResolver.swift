@@ -11,6 +11,8 @@ enum ProviderResolver {
         var ollama = false
         var chatGPT = false
         var gemini = false
+        var geminiPlan = false
+        var copilotPlan = false
         var claudeGoogleCloud = false
 
         func has(_ provider: AIProviderID) -> Bool {
@@ -21,6 +23,8 @@ enum ProviderResolver {
             case .ollama: return ollama
             case .chatGPT: return chatGPT
             case .gemini: return gemini
+            case .geminiPlan: return geminiPlan
+            case .copilotPlan: return copilotPlan
             case .claudeGoogleCloud: return claudeGoogleCloud
             }
         }
@@ -32,6 +36,8 @@ enum ProviderResolver {
                          bedrock: AIProviderID.bedrock.hasCredentials, ollama: Prefs.isEnabled(.ollama),
                          chatGPT: Prefs.isEnabled(.chatGPT) && AIProviderID.chatGPT.hasCredentials,
                          gemini: Prefs.isEnabled(.gemini) && googleCloud,
+                         geminiPlan: Prefs.isEnabled(.geminiPlan) && AIProviderID.geminiPlan.hasCredentials,
+                         copilotPlan: Prefs.isEnabled(.copilotPlan) && AIProviderID.copilotPlan.hasCredentials,
                          claudeGoogleCloud: Prefs.isEnabled(.claudeGoogleCloud) && googleCloud)
         }
     }

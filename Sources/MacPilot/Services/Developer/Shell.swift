@@ -14,7 +14,7 @@ struct ShellResult: Sendable {
 enum Shell {
     /// Runs an executable with an argument array (no shell, so user input is never interpolated).
     static func run(_ executable: String, _ arguments: [String], in directory: String? = nil, timeout: TimeInterval = 30,
-                    environment: [String: String] = ProcessInfo.processInfo.environment) async -> ShellResult {
+                    environment: [String: String] = ProcessInfo.processInfo.environment, input: Data? = nil) async -> ShellResult {
         await withCheckedContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
@@ -29,7 +29,9 @@ enum Shell {
             let errors = Pipe()
             process.standardOutput = output
             process.standardError = errors
-            process.standardInput = FileHandle.nullDevice
+            let inputPipe = input == nil ? nil : Pipe()
+            if let inputPipe { process.standardInput = inputPipe }
+            else { process.standardInput = FileHandle.nullDevice }
 
             let collector = OutputCollector()
             output.fileHandleForReading.readabilityHandler = { collector.appendOut($0.availableData) }
@@ -44,6 +46,10 @@ enum Shell {
             }
             do {
                 try process.run()
+                if let input, let inputPipe {
+                    inputPipe.fileHandleForWriting.write(input)
+                    try? inputPipe.fileHandleForWriting.close()
+                }
             } catch {
                 output.fileHandleForReading.readabilityHandler = nil
                 errors.fileHandleForReading.readabilityHandler = nil
