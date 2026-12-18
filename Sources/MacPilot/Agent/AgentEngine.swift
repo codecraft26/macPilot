@@ -223,6 +223,9 @@ final class AgentEngine {
             return
         }
         do {
+            guard AIProviderID(rawValue: task.providerRaw) != nil else {
+                throw LimitError(message: "This task used a provider that has been removed. Choose a provider in Settings → Agent and start a new task.")
+            }
             try AgentPolicy.checkProvider(task.provider, settings: settings)
             // The picked provider has no credentials but another does: say so instead of asking for a key.
             if let alternative = settings.providerOffer, settings.provider == task.provider {

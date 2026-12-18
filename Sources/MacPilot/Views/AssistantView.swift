@@ -32,7 +32,7 @@ struct AssistantView: View {
                 List(filtered, selection: $selection) { conversation in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(conversation.title).lineLimit(1)
-                        Text("\(conversation.provider.shortName) · \(conversation.updatedAt.formatted(.relative(presentation: .named)))")
+                        Text("\(AIProviderID(rawValue: conversation.providerRaw)?.shortName ?? "Removed provider") · \(conversation.updatedAt.formatted(.relative(presentation: .named)))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -102,6 +102,19 @@ struct ChatPane: View {
             toolbar
             Divider()
             messageList
+            if AIProviderID(rawValue: conversation.providerRaw) == nil {
+                HStack {
+                    Label("This chat used a removed provider. Choose a provider to continue.", systemImage: "exclamationmark.triangle")
+                    Spacer()
+                    Button("Use Anthropic API") {
+                        conversation.provider = .anthropic
+                        conversation.model = Prefs.model(for: .anthropic)
+                    }
+                }
+                .font(.callout)
+                .padding(10)
+                .background(Color.orange.opacity(0.08))
+            }
             if let notice = controller.notice {
                 banner(notice, systemImage: "info.circle", color: .orange)
             }

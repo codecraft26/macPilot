@@ -16,6 +16,10 @@ final class ChatController {
     func send(_ text: String, attachments: [Attachment], conversation: Conversation, context: ModelContext) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isStreaming, !trimmed.isEmpty || !attachments.isEmpty else { return }
+        guard AIProviderID(rawValue: conversation.providerRaw) != nil else {
+            errorMessage = "This chat used a provider that was removed. Choose a provider to continue."
+            return
+        }
         errorMessage = nil
         notice = nil
 
