@@ -502,7 +502,7 @@ private struct ProviderStatusCard: View {
 
     private func statusText(_ provider: AIProviderID) -> String {
         if !Prefs.isEnabled(provider) { return "off" }
-        if (provider == .chatGPT || provider.usesGoogleCloud) && configured[provider] != true { return "not connected" }
+        if (provider == .chatGPT || provider.usesPlanCLI) && configured[provider] != true { return "not connected" }
         if provider.requiresAPIKey && configured[provider] != true { return "no key" }
         return Prefs.model(for: provider)
     }

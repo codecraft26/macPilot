@@ -248,10 +248,6 @@ private struct ProviderStep: View {
                     Text("Amazon Bedrock needs an AWS access key or Bedrock API key and a region.").font(.callout)
                     Button("Open Settings → Providers") { SetupController.shared.openSettings(for: .provider) }
                 }
-            case .gemini, .claudeGoogleCloud:
-                GoogleCloudConnectionView()
-                Button("Use \(provider.displayName) & test") { test() }
-                    .disabled(busy || !GoogleCloudConnection.shared.signedIn || GoogleCloudConnection.shared.busy)
             case .ollama:
                 HStack {
                     Button("Find Ollama on this Mac") { detectOllama() }.disabled(busy)

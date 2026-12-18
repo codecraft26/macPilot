@@ -7,10 +7,8 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
     case bedrock
     case ollama
     case chatGPT = "chatgpt-plan"
-    case gemini
     case geminiPlan = "gemini-plan"
     case copilotPlan = "copilot-plan"
-    case claudeGoogleCloud = "claude-google-cloud"
 
     var id: String { rawValue }
 
@@ -18,10 +16,8 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .anthropic: return "Claude (Anthropic API)"
         case .chatGPT: return "ChatGPT plan"
-        case .gemini: return "Gemini (Google Cloud)"
         case .geminiPlan: return "Gemini plan"
         case .copilotPlan: return "GitHub Copilot plan"
-        case .claudeGoogleCloud: return "Claude (Google Cloud)"
         case .openAI: return "OpenAI"
         case .bedrock: return "Claude (Bedrock)"
         case .ollama: return "Ollama (local)"
@@ -33,10 +29,8 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         case .anthropic: return "Anthropic"
         case .openAI: return "OpenAI"
         case .chatGPT: return "ChatGPT"
-        case .gemini: return "Gemini"
         case .geminiPlan: return "Gemini"
         case .copilotPlan: return "Copilot"
-        case .claudeGoogleCloud: return "Claude (Google)"
         case .bedrock: return "Bedrock"
         case .ollama: return "Ollama"
         }
@@ -46,9 +40,7 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .anthropic: return "claude-opus-5-5"
         case .chatGPT: return ChatGPTClient.automaticModel
-        case .gemini: return "gemini-3.5-flash-lite"
         case .geminiPlan, .copilotPlan: return "automatic"
-        case .claudeGoogleCloud: return "claude-haiku-5-5"
         case .openAI: return "gpt-5"
         case .bedrock: return "anthropic.claude-opus-5-5"
         case .ollama: return "llama3.2"
@@ -60,9 +52,7 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .anthropic: return ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
         case .chatGPT: return [defaultModel]
-        case .gemini: return [defaultModel, "gemini-3.5-flash", "gemini-3.8-flash"]
         case .geminiPlan, .copilotPlan: return [defaultModel]
-        case .claudeGoogleCloud: return [defaultModel, "claude-sonnet-5-5", "claude-opus-5-5"]
         case .openAI: return ["gpt-5", "gpt-5-mini"]
         case .bedrock: return ["anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5-5", "anthropic.claude-haiku-5-5",
                                "anthropic.claude-opus-5", "anthropic.claude-sonnet-5", "anthropic.claude-opus-4-8", "anthropic.claude-haiku-4-5"]
@@ -70,18 +60,15 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var usesGoogleCloud: Bool { self == .gemini || self == .claudeGoogleCloud }
-
     var usesPlanCLI: Bool { self == .geminiPlan || self == .copilotPlan }
 
-    var requiresAPIKey: Bool { self != .ollama && self != .chatGPT && !usesGoogleCloud && !usesPlanCLI }
+    var requiresAPIKey: Bool { self != .ollama && self != .chatGPT && !usesPlanCLI }
 
     /// Whether credentials are saved (checked without reading secrets, so no Keychain prompt).
     var hasCredentials: Bool {
         switch self {
         case .chatGPT: return ChatGPTAccount.hasCredentials
         case .geminiPlan, .copilotPlan: return PlanCLIClient.hasSavedSignIn(for: self)
-        case .gemini, .claudeGoogleCloud: return GoogleCloudConfig.isConfigured
         case .ollama: return true
         case .bedrock: return BedrockConfig.isConfigured
         default: return KeychainStore.exists(account: rawValue)
@@ -94,7 +81,6 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
     var dataNotice: String {
         switch self {
         case .anthropic: return "Prompts, attachments and history are sent to Anthropic's API."
-        case .gemini, .claudeGoogleCloud: return "Prompts, history and tool results are sent to Google Cloud. Usage is billed to your Google Cloud project."
         case .geminiPlan: return "Requests use the Google account signed in to Antigravity CLI and its plan limits."
         case .copilotPlan: return "Requests use the GitHub account signed in to Copilot CLI and its plan limits."
         case .chatGPT: return "Prompts, history and tool results are sent to OpenAI using your ChatGPT plan."
@@ -132,9 +118,6 @@ enum AIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingKey(let provider):
-            if provider.usesGoogleCloud {
-                return "Connect Google Cloud in Settings → Providers to use \(provider.displayName)."
-            }
             if provider == .chatGPT {
                 return "Connect your ChatGPT account in Settings → Providers."
             }

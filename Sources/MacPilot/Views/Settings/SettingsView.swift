@@ -65,15 +65,10 @@ struct ProvidersSettingsView: View {
                 Text("API keys and ChatGPT session credentials are stored in your macOS Keychain. Plan CLIs keep their own sign-in.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                ForEach(AIProviderID.allCases.filter { !$0.usesGoogleCloud }) { provider in
+                ForEach(AIProviderID.allCases) { provider in
                     ProviderCard(provider: provider)
                 }
-                GroupBox("Google Cloud account") {
-                    GoogleCloudConnectionView().padding(8)
-                }
-                ForEach(AIProviderID.allCases.filter(\.usesGoogleCloud)) { provider in
-                    ProviderCard(provider: provider)
-                }
+                ClaudeCodeLauncherView()
             }
             .padding(8)
         }
@@ -169,9 +164,6 @@ private struct ProviderCard: View {
     }
 
     private var canTest: Bool {
-        if provider.usesGoogleCloud {
-            return GoogleCloudConnection.shared.signedIn && !GoogleCloudConnection.shared.busy
-        }
         if provider == .chatGPT {
             return ChatGPTAccount.shared.isConnected && !ChatGPTAccount.shared.busy
         }
@@ -237,8 +229,6 @@ private struct ProviderCard: View {
                 }
                 if provider == .bedrock {
                     setStatus("Connected to Bedrock in \(BedrockConfig.region). \(Prefs.model(for: provider)) answered.", error: false)
-                } else if provider.usesGoogleCloud {
-                    setStatus("Connected. \(Prefs.model(for: provider)) answered.", error: false)
                 } else {
                     setStatus("Connected. \(fetched.count) models available.", error: false)
                 }

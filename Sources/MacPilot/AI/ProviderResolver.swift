@@ -10,10 +10,8 @@ enum ProviderResolver {
         var bedrock = false
         var ollama = false
         var chatGPT = false
-        var gemini = false
         var geminiPlan = false
         var copilotPlan = false
-        var claudeGoogleCloud = false
 
         func has(_ provider: AIProviderID) -> Bool {
             switch provider {
@@ -22,23 +20,18 @@ enum ProviderResolver {
             case .bedrock: return bedrock
             case .ollama: return ollama
             case .chatGPT: return chatGPT
-            case .gemini: return gemini
             case .geminiPlan: return geminiPlan
             case .copilotPlan: return copilotPlan
-            case .claudeGoogleCloud: return claudeGoogleCloud
             }
         }
 
         /// Saved credentials; Ollama counts when it's turned on in Settings → Providers (no network check here).
         static var current: Availability {
-            let googleCloud = GoogleCloudConfig.isConfigured
             return Availability(anthropic: AIProviderID.anthropic.hasCredentials, openAI: AIProviderID.openAI.hasCredentials,
                          bedrock: AIProviderID.bedrock.hasCredentials, ollama: Prefs.isEnabled(.ollama),
                          chatGPT: Prefs.isEnabled(.chatGPT) && AIProviderID.chatGPT.hasCredentials,
-                         gemini: Prefs.isEnabled(.gemini) && googleCloud,
                          geminiPlan: Prefs.isEnabled(.geminiPlan) && AIProviderID.geminiPlan.hasCredentials,
-                         copilotPlan: Prefs.isEnabled(.copilotPlan) && AIProviderID.copilotPlan.hasCredentials,
-                         claudeGoogleCloud: Prefs.isEnabled(.claudeGoogleCloud) && googleCloud)
+                         copilotPlan: Prefs.isEnabled(.copilotPlan) && AIProviderID.copilotPlan.hasCredentials)
         }
     }
 
@@ -52,7 +45,7 @@ enum ProviderResolver {
     }
 
     /// Fallback order after the user’s default provider.
-    static let order: [AIProviderID] = [.bedrock, .anthropic, .openAI, .ollama, .chatGPT, .gemini, .claudeGoogleCloud]
+    static let order: [AIProviderID] = [.bedrock, .anthropic, .openAI, .ollama, .chatGPT]
 
     static func firstConfigured(preferred: AIProviderID?, _ availability: Availability) -> AIProviderID? {
         let candidates = (preferred.map { [$0] } ?? []) + order

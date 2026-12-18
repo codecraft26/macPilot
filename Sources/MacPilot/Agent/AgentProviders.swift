@@ -72,13 +72,7 @@ enum AgentPricing {
         let name = model.lowercased()
         switch provider {
         case .ollama, .chatGPT, .geminiPlan, .copilotPlan: return (0, 0)
-        case .gemini:
-            let regional = (try? GoogleCloudConfig.Endpoint.current().location) ?? GoogleCloudConfig.defaultLocation
-            let multiplier = regional == GoogleCloudConfig.defaultLocation ? 1.0 : 1.1
-            if name.contains("flash-lite") { return (0.30 * multiplier, 2.50 * multiplier) }
-            if name.contains("3.8-flash") { return (1.50 * multiplier, 7.50 * multiplier) }
-            return (1.50 * multiplier, 9 * multiplier)
-        case .anthropic, .bedrock, .claudeGoogleCloud:
+        case .anthropic, .bedrock:
             if name.contains("fable") || name.contains("mythos") { return name.contains("5-2") ? (8, 40) : (10, 50) }
             if name.contains("opus-5-5") { return (4, 20) }
             if name.contains("opus") { return (5, 25) }
@@ -106,8 +100,6 @@ enum AgentAdapters {
         switch provider {
         case .anthropic: return AnthropicAgentAdapter(backend: .anthropic, model: model)
         case .bedrock: return AnthropicAgentAdapter(backend: .bedrock, model: model)
-        case .claudeGoogleCloud: return AnthropicAgentAdapter(backend: .googleCloud, model: model)
-        case .gemini: return OpenAIAgentAdapter(model: model, provider: .gemini)
         case .geminiPlan, .copilotPlan: return PlanCLIAgentAdapter(model: model, provider: provider)
         case .openAI: return OpenAIAgentAdapter(model: model)
         case .chatGPT: return ChatGPTAgentAdapter(model: model)
@@ -176,7 +168,6 @@ struct AnthropicAgentAdapter: AgentModelAdapter {
     }
 
     func generate(system: String, messages: [AgentMessage], tools: [AgentToolSpec]) async throws -> AgentModelResponse {
-        if provider.usesGoogleCloud && !Prefs.isEnabled(provider) { throw AIError.providerDisabled(provider) }
         var request = try await AnthropicClient(backend: backend).messagesRequest(body: body(system: system, messages: messages, tools: tools), useFallbackBeta: false)
         request.timeoutInterval = 600
         return try normalizeToolCalls(try await AgentAdapters.post(request, provider: provider))
@@ -226,11 +217,6 @@ struct OpenAIAgentAdapter: AgentModelAdapter {
             switch message {
             case .user(let text): wire.append(["role": "user", "content": text])
             case let .assistant(text, calls, raw):
-                // Gemini embeds thought signatures in tool calls and checks them on the next step.
-                if provider == .gemini, let original = raw as? [String: Any] {
-                    wire.append(original)
-                    continue
-                }
                 var item: [String: Any] = ["role": "assistant", "content": text]
                 if !calls.isEmpty {
                     item["tool_calls"] = calls.map { ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.rawArguments]] }
@@ -253,7 +239,6 @@ struct OpenAIAgentAdapter: AgentModelAdapter {
     }
 
     func generate(system: String, messages: [AgentMessage], tools: [AgentToolSpec]) async throws -> AgentModelResponse {
-        if provider.usesGoogleCloud && !Prefs.isEnabled(provider) { throw AIError.providerDisabled(provider) }
         let request = try await OpenAIClient(provider: provider).completionRequest(
             body: body(system: system, messages: messages, tools: tools)
         )
@@ -278,9 +263,8 @@ struct OpenAIAgentAdapter: AgentModelAdapter {
         case "content_filter": stop = .refusal
         default: stop = calls.isEmpty ? .done : .toolUse
         }
-        let replay = message.filter { ["role", "content", "tool_calls", "extra_content"].contains($0.key) }
         return AgentModelResponse(text: message["content"] as? String ?? "", calls: calls, inputTokens: usage["prompt_tokens"] as? Int ?? 0,
-                                  outputTokens: usage["completion_tokens"] as? Int ?? 0, stop: stop, raw: provider == .gemini ? replay : nil)
+                                  outputTokens: usage["completion_tokens"] as? Int ?? 0, stop: stop, raw: nil)
     }
 
     func estimateCost(inputTokens: Int, outputTokens: Int) -> Double {
