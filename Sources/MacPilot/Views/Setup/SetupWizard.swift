@@ -227,6 +227,11 @@ private struct ProviderStep: View {
                 if provider.hasCredentials && key.isEmpty {
                     Button("Test saved key") { test() }.disabled(busy)
                 }
+            case .chatGPT:
+                ChatGPTAccountView { if provider == .chatGPT { test() } }
+                if ChatGPTAccount.shared.isConnected {
+                    Button("Use ChatGPT & test") { test() }.disabled(busy || ChatGPTAccount.shared.busy)
+                }
             case .bedrock:
                 if provider.hasCredentials {
                     Label("AWS credentials are saved (region \(BedrockConfig.region)).", systemImage: "checkmark.seal").font(.callout)
@@ -238,6 +243,10 @@ private struct ProviderStep: View {
                     Text("Amazon Bedrock needs an AWS access key or Bedrock API key and a region.").font(.callout)
                     Button("Open Settings → Providers") { SetupController.shared.openSettings(for: .provider) }
                 }
+            case .gemini, .claudeGoogleCloud:
+                GoogleCloudConnectionView()
+                Button("Use \(provider.displayName) & test") { test() }
+                    .disabled(busy || !GoogleCloudConnection.shared.signedIn || GoogleCloudConnection.shared.busy)
             case .ollama:
                 HStack {
                     Button("Find Ollama on this Mac") { detectOllama() }.disabled(busy)
@@ -251,7 +260,7 @@ private struct ProviderStep: View {
                     .foregroundStyle(ok ? .green : .orange).font(.callout)
             }
         }
-        .onChange(of: provider) { _, _ in status = nil; key = "" }
+        .onChange(of: provider) { _, _ in status = nil; key = ""; ok = false }
     }
 
     private func choose() {
@@ -280,19 +289,25 @@ private struct ProviderStep: View {
     }
 
     private func test() {
+        let testedProvider = provider
         busy = true
         Task {
+            defer { busy = false }
             do {
-                let models = try await AIRouter.client(for: provider).listModels()
+                let models = try await AIRouter.client(for: testedProvider).listModels()
+                guard testedProvider == provider else { return }
+                if provider == .chatGPT && models.isEmpty {
+                    throw AIError.stream("Your ChatGPT plan returned no available models.")
+                }
                 if !models.isEmpty { Prefs.setCachedModels(models, for: provider) }
                 ok = true
                 status = "Connected to \(provider.shortName)."
                 choose()
             } catch {
+                guard testedProvider == provider else { return }
                 ok = false
                 status = AIError.describe(error)
             }
-            busy = false
         }
     }
 

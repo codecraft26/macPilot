@@ -13,13 +13,14 @@ struct ShellResult: Sendable {
 
 enum Shell {
     /// Runs an executable with an argument array (no shell, so user input is never interpolated).
-    static func run(_ executable: String, _ arguments: [String], in directory: String? = nil, timeout: TimeInterval = 30) async -> ShellResult {
+    static func run(_ executable: String, _ arguments: [String], in directory: String? = nil, timeout: TimeInterval = 30,
+                    environment: [String: String] = ProcessInfo.processInfo.environment) async -> ShellResult {
         await withCheckedContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
             if let directory { process.currentDirectoryURL = URL(fileURLWithPath: directory) }
-            var environment = ProcessInfo.processInfo.environment
+            var environment = environment
             environment["GIT_TERMINAL_PROMPT"] = "0"
             environment["GIT_PAGER"] = "cat"
             process.environment = environment

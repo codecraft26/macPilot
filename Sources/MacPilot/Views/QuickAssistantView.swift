@@ -42,6 +42,12 @@ struct QuickAssistantView: View {
             }
             .padding(14)
 
+            if provider == .chatGPT && ChatGPTAccount.shared.isConnected {
+                ChatGPTPlanUsageLabel()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.bottom, 8)
+            }
+
             if let screenContext {
                 HStack(spacing: 6) {
                     Image(systemName: "macwindow").foregroundStyle(.tint)

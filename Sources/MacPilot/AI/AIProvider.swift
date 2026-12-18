@@ -6,12 +6,18 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
     case openAI = "openai"
     case bedrock
     case ollama
+    case chatGPT = "chatgpt-plan"
+    case gemini
+    case claudeGoogleCloud = "claude-google-cloud"
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
         case .anthropic: return "Claude (Anthropic API)"
+        case .chatGPT: return "ChatGPT plan"
+        case .gemini: return "Gemini (Google Cloud)"
+        case .claudeGoogleCloud: return "Claude (Google Cloud)"
         case .openAI: return "OpenAI"
         case .bedrock: return "Claude (Bedrock)"
         case .ollama: return "Ollama (local)"
@@ -22,6 +28,9 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .anthropic: return "Anthropic"
         case .openAI: return "OpenAI"
+        case .chatGPT: return "ChatGPT"
+        case .gemini: return "Gemini"
+        case .claudeGoogleCloud: return "Claude (Google)"
         case .bedrock: return "Bedrock"
         case .ollama: return "Ollama"
         }
@@ -30,6 +39,9 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
     var defaultModel: String {
         switch self {
         case .anthropic: return "claude-opus-5-5"
+        case .chatGPT: return ChatGPTClient.automaticModel
+        case .gemini: return "gemini-3.5-flash-lite"
+        case .claudeGoogleCloud: return "claude-haiku-5-5"
         case .openAI: return "gpt-5"
         case .bedrock: return "anthropic.claude-opus-5-5"
         case .ollama: return "llama3.2"
@@ -40,6 +52,9 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
     var suggestedModels: [String] {
         switch self {
         case .anthropic: return ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
+        case .chatGPT: return [defaultModel]
+        case .gemini: return [defaultModel, "gemini-3.5-flash", "gemini-3.8-flash"]
+        case .claudeGoogleCloud: return [defaultModel, "claude-sonnet-5-5", "claude-opus-5-5"]
         case .openAI: return ["gpt-5", "gpt-5-mini"]
         case .bedrock: return ["anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5-5", "anthropic.claude-haiku-5-5",
                                "anthropic.claude-opus-5", "anthropic.claude-sonnet-5", "anthropic.claude-opus-4-8", "anthropic.claude-haiku-4-5"]
@@ -47,11 +62,15 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var requiresAPIKey: Bool { self != .ollama }
+    var usesGoogleCloud: Bool { self == .gemini || self == .claudeGoogleCloud }
+
+    var requiresAPIKey: Bool { self != .ollama && self != .chatGPT && !usesGoogleCloud }
 
     /// Whether credentials are saved (checked without reading secrets, so no Keychain prompt).
     var hasCredentials: Bool {
         switch self {
+        case .chatGPT: return ChatGPTAccount.hasCredentials
+        case .gemini, .claudeGoogleCloud: return GoogleCloudConfig.isConfigured
         case .ollama: return true
         case .bedrock: return BedrockConfig.isConfigured
         default: return KeychainStore.exists(account: rawValue)
@@ -64,6 +83,8 @@ enum AIProviderID: String, CaseIterable, Identifiable, Codable {
     var dataNotice: String {
         switch self {
         case .anthropic: return "Prompts, attachments and history are sent to Anthropic's API."
+        case .gemini, .claudeGoogleCloud: return "Prompts, history and tool results are sent to Google Cloud. Usage is billed to your Google Cloud project."
+        case .chatGPT: return "Prompts, history and tool results are sent to OpenAI using your ChatGPT plan."
         case .openAI: return "Prompts, attachments and history are sent to OpenAI's API."
         case .bedrock: return "Prompts, attachments and history are sent to Claude in Amazon Bedrock in your AWS account (region \(BedrockConfig.region))."
         case .ollama: return "Runs on your Ollama server. Nothing leaves this Mac when it is on localhost."
@@ -98,6 +119,12 @@ enum AIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingKey(let provider):
+            if provider.usesGoogleCloud {
+                return "Connect Google Cloud in Settings → Providers to use \(provider.displayName)."
+            }
+            if provider == .chatGPT {
+                return "Connect your ChatGPT account in Settings → Providers."
+            }
             if provider == .bedrock {
                 return "No AWS credentials for Bedrock yet. Add an access key or Bedrock API key in Settings → Providers."
             }
